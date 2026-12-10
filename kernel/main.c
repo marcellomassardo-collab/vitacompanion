@@ -3,6 +3,7 @@
 
 #include "touch_patch.h"
 #include "reboot.h"
+#include "usb.h"
 
 #include <psp2kern/ctrl.h>
 #include <psp2kern/kernel/modulemgr.h>
@@ -488,11 +489,21 @@ int module_start(SceSize argc, const void *args)
         return SCE_KERNEL_START_FAILED;
     }
 
+    result = vitacompanion_usb_init();
+    if (result < 0)
+    {
+        release_touch_hooks();
+        ksceKernelDeleteMutex(state_mutex);
+        state_mutex = -1;
+        return SCE_KERNEL_START_FAILED;
+    }
+
     ctrl_thread_id = ksceKernelCreateThread(
         "vitacompanion_input_thread", ctrl_thread,
         0x40, 0x1000, 0, 0, NULL);
     if (ctrl_thread_id < 0)
     {
+        vitacompanion_usb_term();
         release_touch_hooks();
         ksceKernelDeleteMutex(state_mutex);
         state_mutex = -1;
@@ -506,6 +517,7 @@ int module_start(SceSize argc, const void *args)
         ctrl_thread_running = 0;
         ksceKernelDeleteThread(ctrl_thread_id);
         ctrl_thread_id = -1;
+        vitacompanion_usb_term();
         release_touch_hooks();
         ksceKernelDeleteMutex(state_mutex);
         state_mutex = -1;
@@ -519,6 +531,8 @@ int module_stop(SceSize argc, const void *args)
 {
     (void)argc;
     (void)args;
+
+    vitacompanion_usb_term();
 
     state_lock();
     clear_state();

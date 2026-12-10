@@ -4,6 +4,7 @@ Vitacompanion is a user module which makes developing homebrews for the PS Vita 
 
 - Opens a FTP server on port 1337
 - Listens to commands on port 1338
+- Optionally does both over a USB cable, without a network
 - Simulates controller and touch input through a small kernel module
 
 # Build
@@ -148,6 +149,7 @@ echo 'press cross; wait 100ms; release cross' | nc IP_TO_PSVITA 1338
 | `release` | input target                    | release one input or all synthetic input |
 | `screen`    | `on` or `off`                   | turn screen on or off        |
 | `uninstall` | `<TITLEID>`                     | uninstall an application by id |
+| `usb`       | `on`, `off`, `auto`, `manual` or `status` | use the USB cable instead of Wi-Fi, see [docs/usb.md](docs/usb.md) |
 | `version`   | none                            | display the loaded Vita Companion module version |
 | `wait`    | duration ending in `ms` or `s`  | wait before executing the next chained command |
 

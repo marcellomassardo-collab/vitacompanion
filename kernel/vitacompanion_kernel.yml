@@ -17,3 +17,8 @@ vitacompanion_kernel:
         - vitaCompanionKernelReset
         - vitaCompanionKernelRequestReboot
         - vitaCompanionKernelForceReboot
+        - vitaCompanionKernelUsbStart
+        - vitaCompanionKernelUsbStop
+        - vitaCompanionKernelUsbState
+        - vitaCompanionKernelUsbRead
+        - vitaCompanionKernelUsbWrite

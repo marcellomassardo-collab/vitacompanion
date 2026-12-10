@@ -67,10 +67,17 @@ add_executable(vitacompanion_kernel
         kernel/reboot.c
         kernel/reboot.h
         kernel/threadmgr_event_flag_list.S
-        kernel/touch_patch.c)
+        kernel/touch_patch.c
+        kernel/usb.c
+        kernel/usb.h)
 
 target_compile_definitions(vitacompanion_kernel PRIVATE
   __VITA_KERNEL__
+)
+
+# The kernel must not touch the floating point registers of the caller.
+target_compile_options(vitacompanion_kernel PRIVATE
+  $<$<COMPILE_LANGUAGE:C>:-mgeneral-regs-only>
 )
 
 target_link_libraries(vitacompanion_kernel
@@ -80,6 +87,9 @@ target_link_libraries(vitacompanion_kernel
   SceSysmemForDriver_stub
   SceSysconForDriver_stub
   SceThreadmgrForDriver_stub
+  SceCpuForDriver_stub
+  SceSysclibForDriver_stub
+  SceUdcdForDriver_stub
   gcc
 )
 
@@ -120,6 +130,8 @@ add_executable(vitacompanion
         src/input.c
         src/input.h
         src/input_parse.c
+        src/usb.c
+        src/usb.h
         src/version.c
         src/version.h
         src/cmd_definitions.c
