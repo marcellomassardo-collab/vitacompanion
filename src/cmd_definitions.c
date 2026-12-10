@@ -37,7 +37,7 @@ const cmd_definition cmd_definitions[] = {
     {.name = "release", .description = "Release a synthetic input", .min_arg_count = 1, .max_arg_count = 2, .validator = &validate_release, .executor = &cmd_release},
     {.name = "screen", .description = "Turn the screen on or off", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_screen},
     {.name = "uninstall", .description = "Uninstall an app by Title ID", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_uninstall},
-    {.name = "usb", .description = "Control the USB connection: on, off, auto, manual or status", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_usb},
+    {.name = "usb", .description = "Control the USB connection: on, off, auto, manual, video or status", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_usb},
     {.name = "version", .description = "Display the Vita Companion version", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_version},
     {.name = "wait", .description = "Wait for a duration such as 100ms or 3s", .min_arg_count = 1, .max_arg_count = 1, .validator = &validate_wait, .executor = &cmd_wait}
 };

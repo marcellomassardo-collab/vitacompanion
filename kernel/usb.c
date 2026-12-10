@@ -16,6 +16,7 @@
 #include <psp2kern/kernel/threadmgr.h>
 #include <psp2kern/udcd.h>
 #include <string.h>
+#include <taihen.h>
 
 #define DRIVER_NAME "VITACOMPANION"
 #define USB_PID 0x1338
@@ -98,6 +99,18 @@ static int registered;
 static int active;
 static int last_error;
 static volatile int connected;
+
+/* The vitastream plugin, when loaded, owns the USB port and lends its own. */
+static int shared;
+static int (*shared_connected)(void);
+static SceUdcdEndpoint *endpoint_out = &endpoints[EP_OUT];
+static SceUdcdEndpoint *endpoint_in = &endpoints[EP_IN];
+
+#define VITASTREAM_GET_ENDPOINTS_NID 0x0F80E8D3
+#define VITASTREAM_IS_CONNECTED_NID 0x2E9897F1
+
+int module_get_export_func(SceUID pid, const char *module_name,
+    uint32_t library_nid, uint32_t function_nid, uintptr_t *function);
 
 static SceUdcdDeviceRequest rx_request;
 static SceUdcdDeviceRequest tx_request;
@@ -348,6 +361,42 @@ static int switch_thread(SceSize args, void *argp)
     return 0;
 }
 
+static int is_connected(void)
+{
+    return shared ? shared_connected() : connected;
+}
+
+static int use_vitastream(void)
+{
+    int (*get_endpoints)(SceUdcdEndpoint **out, SceUdcdEndpoint **in);
+
+    if (module_get_export_func(KERNEL_PID, "vitastream", TAI_ANY_LIBRARY,
+            VITASTREAM_GET_ENDPOINTS_NID, (uintptr_t *)&get_endpoints) < 0 ||
+        module_get_export_func(KERNEL_PID, "vitastream", TAI_ANY_LIBRARY,
+            VITASTREAM_IS_CONNECTED_NID,
+            (uintptr_t *)&shared_connected) < 0 ||
+        alloc_buffers() < 0 ||
+        get_endpoints(&endpoint_out, &endpoint_in) < 0)
+        return 0;
+
+    rx_posted = 0;
+    ksceKernelClearEventFlag(event_flag, 0);
+    shared = 1;
+    active = 1;
+    return 1;
+}
+
+static void leave_vitastream(void)
+{
+    active = 0;
+    ksceUdcdReqCancelAll(endpoint_out);
+    ksceUdcdReqCancelAll(endpoint_in);
+    ksceKernelSetEventFlag(event_flag, EVENT_RX | EVENT_TX);
+    shared = 0;
+    endpoint_out = &endpoints[EP_OUT];
+    endpoint_in = &endpoints[EP_IN];
+}
+
 static int run_switch(int enable)
 {
     SceUID thread = ksceKernelCreateThread("vitacompanion_usb_switch",
@@ -370,7 +419,7 @@ int vitaCompanionKernelUsbStart(void)
 
     ENTER_SYSCALL(state);
     ksceKernelLockMutex(usb_mutex, 1, NULL);
-    if (!active)
+    if (!active && !use_vitastream())
         result = run_switch(1);
     ksceKernelUnlockMutex(usb_mutex, 1);
     EXIT_SYSCALL(state);
@@ -384,7 +433,9 @@ int vitaCompanionKernelUsbStop(void)
 
     ENTER_SYSCALL(state);
     ksceKernelLockMutex(usb_mutex, 1, NULL);
-    if (active)
+    if (shared)
+        leave_vitastream();
+    else if (active)
         result = run_switch(0);
     ksceKernelUnlockMutex(usb_mutex, 1);
     EXIT_SYSCALL(state);
@@ -394,7 +445,7 @@ int vitaCompanionKernelUsbStop(void)
 int vitaCompanionKernelUsbState(void)
 {
     return (active ? VITACOMPANION_USB_ACTIVE : 0) |
-        (connected ? VITACOMPANION_USB_CONNECTED : 0);
+        (is_connected() ? VITACOMPANION_USB_CONNECTED : 0);
 }
 
 /*
@@ -412,12 +463,12 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
 
     ENTER_SYSCALL(state);
     result = ERROR_NOT_CONNECTED;
-    if (!active || !connected)
+    if (!active || !is_connected())
         goto done;
 
     if (rx_posted && rx_posted_size != size)
     {
-        ksceUdcdReqCancelAll(&endpoints[EP_OUT]);
+        ksceUdcdReqCancelAll(endpoint_out);
         wait_event(EVENT_RX, 100 * 1000);
         rx_posted = 0;
     }
@@ -425,7 +476,7 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
     {
         ksceKernelClearEventFlag(event_flag, ~EVENT_RX);
         memset(&rx_request, 0, sizeof(rx_request));
-        rx_request.endpoint = &endpoints[EP_OUT];
+        rx_request.endpoint = endpoint_out;
         rx_request.data = rx_buffer;
         rx_request.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT;
         rx_request.size = size;
@@ -446,7 +497,7 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         result = ERROR_TIMEOUT;
         goto done;
     }
-    if (!connected || rx_posted)
+    if (!is_connected() || rx_posted)
     {
         result = ERROR_NOT_CONNECTED;
         goto done;
@@ -481,7 +532,7 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
 
     ENTER_SYSCALL(state);
     result = ERROR_NOT_CONNECTED;
-    if (!active || !connected)
+    if (!active || !is_connected())
         goto done;
 
     result = ksceKernelCopyFromUser(tx_buffer, buffer, size);
@@ -490,7 +541,7 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
 
     ksceKernelClearEventFlag(event_flag, ~EVENT_TX);
     memset(&tx_request, 0, sizeof(tx_request));
-    tx_request.endpoint = &endpoints[EP_IN];
+    tx_request.endpoint = endpoint_in;
     tx_request.data = tx_buffer;
     tx_request.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT;
     tx_request.size = size;
@@ -502,11 +553,11 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
     result = wait_event(EVENT_TX, timeout_us);
     if (result < 0)
     {
-        ksceUdcdReqCancelAll(&endpoints[EP_IN]);
+        ksceUdcdReqCancelAll(endpoint_in);
         wait_event(EVENT_TX, 100 * 1000);
         result = ERROR_TIMEOUT;
     }
-    else if (!connected)
+    else if (!is_connected())
         result = ERROR_NOT_CONNECTED;
     else
         result = tx_request.returnCode < 0 ?
@@ -534,7 +585,9 @@ int vitacompanion_usb_init(void)
 
 void vitacompanion_usb_term(void)
 {
-    if (active)
+    if (shared)
+        leave_vitastream();
+    else if (active)
         run_switch(0);
     if (registered)
         ksceUdcdUnregister(&driver);

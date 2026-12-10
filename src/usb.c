@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <taihen.h>
 
 #include "cmd.h"
 #include "usb.h"
@@ -31,6 +32,7 @@
 #define DATA_TIMEOUT_US (5 * 1000 * 1000)
 #define WRITE_TIMEOUT_US (15 * 1000 * 1000)
 #define AUTO_FILE "ur0:tai/vitacompanion_usb.txt"
+#define VIDEO_PLUGIN "ur0:tai/vitastream.skprx"
 #define AUTO_DELAY_MS 15000
 
 #define REQUEST_MAGIC 0x31554356 /* VCU1 */
@@ -80,6 +82,7 @@ extern volatile int run;
 static SceUID usb_thid = -1;
 static unsigned char *chunk;
 static int pieces_in_flight;
+static volatile int video_requested;
 
 static int send_all(const void *data, unsigned int size)
 {
@@ -409,6 +412,19 @@ static int auto_enabled(void)
     return sceIoGetstat(AUTO_FILE, &stat) >= 0;
 }
 
+/*
+ * vitastream takes over the USB port for its video and audio, and shares it
+ * with this plugin. It stays loaded until the next reboot.
+ */
+static void start_video(void)
+{
+    sceKernelDelayThread(500 * 1000); /* let the reply go out */
+    vitaCompanionKernelUsbStop();
+    taiLoadStartKernelModule(VIDEO_PLUGIN, 0, NULL, 0);
+    sceKernelDelayThread(1000 * 1000);
+    vitaCompanionKernelUsbStart();
+}
+
 static int usb_thread(unsigned int args, void *argp)
 {
     static usb_request request;
@@ -431,6 +447,11 @@ static int usb_thread(unsigned int args, void *argp)
     {
         int result;
 
+        if (video_requested)
+        {
+            video_requested = 0;
+            start_video();
+        }
         if (vitaCompanionKernelUsbState() !=
             (VITACOMPANION_USB_ACTIVE | VITACOMPANION_USB_CONNECTED))
         {
@@ -504,10 +525,22 @@ void cmd_usb(char **arg_list, size_t arg_count, char *res_msg)
         if (auto_enabled())
             result = sceIoRemove(AUTO_FILE);
     }
+    else if (!strcmp(action, "video"))
+    {
+        SceIoStat stat;
+
+        result = sceIoGetstat(VIDEO_PLUGIN, &stat);
+        if (result >= 0)
+        {
+            video_requested = 1;
+            strcpy(res_msg, "Starting video.\n");
+            return;
+        }
+    }
     else if (strcmp(action, "status"))
     {
         strcpy(res_msg,
-            "Error: Expected on, off, auto, manual or status.\n");
+            "Error: Expected on, off, auto, manual, video or status.\n");
         return;
     }
 

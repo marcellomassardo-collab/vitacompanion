@@ -91,7 +91,26 @@ class WindowsPort:
     def find():
         import winreg
         found = []
-        base = r'SYSTEM\CurrentControlSet\Enum\USB\VID_054C&PID_1338'
+        for device in ('PID_1337&MI_04', 'PID_1338'):
+            found += WindowsPort.port_names(
+                r'SYSTEM\CurrentControlSet\Enum\USB\VID_054C&' + device)
+        present = set()
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                    r'HARDWARE\DEVICEMAP\SERIALCOMM') as key:
+                for i in itertools.count():
+                    try:
+                        present.add(winreg.EnumValue(key, i)[1])
+                    except OSError:
+                        break
+        except OSError:
+            pass
+        return [p for p in found if p in present]
+
+    @staticmethod
+    def port_names(base):
+        import winreg
+        found = []
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as key:
                 for i in itertools.count():
@@ -108,18 +127,7 @@ class WindowsPort:
                         pass
         except OSError:
             pass
-        present = set()
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                    r'HARDWARE\DEVICEMAP\SERIALCOMM') as key:
-                for i in itertools.count():
-                    try:
-                        present.add(winreg.EnumValue(key, i)[1])
-                    except OSError:
-                        break
-        except OSError:
-            pass
-        return [p for p in found if p in present]
+        return found
 
 
 class UnixPort:
@@ -150,7 +158,9 @@ class UnixPort:
     @staticmethod
     def find():
         return (glob.glob('/dev/serial/by-id/*VitaCompanion*') or
-            glob.glob('/dev/cu.usbmodem*VCOMPUSB*'))
+            glob.glob('/dev/serial/by-id/*vitastream*') or
+            glob.glob('/dev/cu.usbmodem*VCOMPUSB*') or
+            glob.glob('/dev/cu.usbmodem*vitastream*'))
 
 
 class Vita:

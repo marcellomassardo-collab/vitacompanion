@@ -21,6 +21,15 @@ python tools/vcusb.py ls ux0:data
 While it is on, the stock USB connection and the USB mode of other homebrews
 are not available.
 
+## Together with vitastream
+
+[vitastream](https://github.com/devnoname120/vitastream) streams the screen and
+the sound over the same cable. With a version that has a serial port, copy
+`vitastream.skprx` to `ur0:tai` and run `usb video`: it loads the plugin, which
+takes over the USB connection, and commands and files go through its serial
+port. It stays loaded until the next reboot. The same happens on its own if
+vitastream is in the taiHEN configuration.
+
 ## Protocol
 
 All numbers are little-endian. The host sends one 512-byte request:

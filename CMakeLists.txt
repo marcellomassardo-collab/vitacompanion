@@ -82,6 +82,7 @@ target_compile_options(vitacompanion_kernel PRIVATE
 
 target_link_libraries(vitacompanion_kernel
   taihenForKernel_stub
+  taihenModuleUtils_stub
   SceCtrlForDriver_stub
   SceKernelSuspendForDriver_stub
   SceSysmemForDriver_stub
