@@ -16,6 +16,8 @@ int vitaCompanionKernelReset(void);
 int vitaCompanionKernelSetPanel(int on);
 int vitaCompanionKernelRequestReboot(void);
 int vitaCompanionKernelForceReboot(void);
+int vitaCompanionKernelRecordStart(void);
+int vitaCompanionKernelRecordStop(void *recording, uint32_t capacity);
 
 #define VITACOMPANION_USB_MAX_TRANSFER (64 * 1024)
 #define VITACOMPANION_USB_ACTIVE 1

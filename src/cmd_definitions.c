@@ -6,6 +6,9 @@
 #include "parser.h"
 #include "promote.h"
 #include "reboot.h"
+#include "screenshot.h"
+#include "record.h"
+#include "command_limits.h"
 #include "usb.h"
 #include "version.h"
 #include <stdarg.h>
@@ -16,13 +19,14 @@
 #include <vitasdk.h>
 
 #define COUNT_OF(arr) (sizeof(arr) / sizeof(arr[0]))
-#define CMD_RESPONSE_MAX 2048
 
 static bool validate_press(char **arg_list, size_t arg_count,
     char *res_msg);
 static bool validate_release(char **arg_list, size_t arg_count,
     char *res_msg);
 static bool validate_wait(char **arg_list, size_t arg_count,
+    char *res_msg);
+static bool validate_record(char **arg_list, size_t arg_count,
     char *res_msg);
 static bool append_help_line(char **cursor, size_t *remaining,
     size_t command_width, const char *command,
@@ -36,9 +40,11 @@ const cmd_definition cmd_definitions[] = {
     {.name = "promote", .description = "Promote an extracted app directory", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_promote},
     {.name = "quit", .description = "Quit an app by Title ID, or all apps", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_quit},
     {.name = "reboot", .description = "Reboot the console", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_reboot},
+    {.name = "record", .description = "Start or stop input recording", .min_arg_count = 1, .max_arg_count = 1, .validator = &validate_record, .executor = &cmd_record},
     {.name = "release", .description = "Release a synthetic input", .min_arg_count = 1, .max_arg_count = 2, .validator = &validate_release, .executor = &cmd_release},
     {.name = "panel", .description = "Turn only the panel on or off: the app goes on", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_panel},
     {.name = "screen", .description = "Turn the screen on or off", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_screen},
+    {.name = "screenshot", .description = "Request a native screenshot", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_screenshot},
     {.name = "uninstall", .description = "Uninstall an app by Title ID", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_uninstall},
     {.name = "usb", .description = "Control the USB connection: on, off, auto, manual, video or status", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_usb},
     {.name = "version", .description = "Display the Vita Companion version", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_version},
@@ -250,6 +256,48 @@ void cmd_uninstall(char **arg_list, size_t arg_count, char *res_msg) {
         (uint32_t)result);
       break;
   }
+}
+
+void cmd_screenshot(char **arg_list, size_t arg_count, char *res_msg) {
+  (void)arg_list;
+  (void)arg_count;
+
+  if (screenshot_request() < 0)
+    strcpy(res_msg, "Error: Native screenshot request is unavailable.\n");
+  else
+    strcpy(res_msg, "Screenshot requested.\n");
+}
+
+static bool validate_record(char **arg_list, size_t arg_count, char *res_msg) {
+  (void)arg_count;
+  if (!strcmp(arg_list[1], "start") || !strcmp(arg_list[1], "stop"))
+    return true;
+  strcpy(res_msg, "Error: param should be 'start' or 'stop'\n");
+  return false;
+}
+
+void cmd_record(char **arg_list, size_t arg_count, char *res_msg) {
+  int result;
+  (void)arg_count;
+
+  if (!strcmp(arg_list[1], "start")) {
+    result = record_start();
+    if (result == 0)
+      strcpy(res_msg, "Recording started.\n");
+    else if (result == VITACOMPANION_RECORD_ERROR_BUSY)
+      strcpy(res_msg, "Error: A recording is already active.\n");
+    else
+      strcpy(res_msg, "Error: Input recording is unavailable.\n");
+    return;
+  }
+
+  result = record_stop(res_msg, CMD_RESPONSE_MAX);
+  if (result == VITACOMPANION_RECORD_ERROR_INACTIVE)
+    strcpy(res_msg, "Error: No recording is active.\n");
+  else if (result == VITACOMPANION_RECORD_ERROR_FULL)
+    strcpy(res_msg, "Error: Recording exceeded 1024 input changes; no partial replay returned.\n");
+  else if (result < 0)
+    strcpy(res_msg, "Error: Recording could not be represented as a complete replay.\n");
 }
 
 void cmd_panel(char **arg_list, size_t arg_count, char *res_msg) {

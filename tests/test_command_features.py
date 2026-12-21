@@ -109,6 +109,12 @@ class CommandFeatureTests(unittest.TestCase):
                 (void)name;
                 return 0;
             }
+            int sceAppMgrGetRunningAppIdListForShell(int32_t *ids, int count)
+            {
+                (void)ids;
+                (void)count;
+                return 0;
+            }
             int sceAppMgrLaunchAppByUri(int flags, const char *uri)
             {
                 (void)flags;
@@ -117,6 +123,17 @@ class CommandFeatureTests(unittest.TestCase):
             }
             int scePowerRequestDisplayOn(void) { return 0; }
             int scePowerRequestDisplayOff(void) { return 0; }
+            int vitaCompanionKernelSetPanel(int on)
+            {
+                (void)on;
+                return 0;
+            }
+            void cmd_usb(char **arg_list, size_t arg_count, char *res_msg)
+            {
+                (void)arg_list;
+                (void)arg_count;
+                strcpy(res_msg, "USB stub.\n");
+            }
             int sceKernelDelayThread(unsigned int delay)
             {
                 (void)delay;
@@ -169,6 +186,17 @@ class CommandFeatureTests(unittest.TestCase):
                 return 0;
             }
             int reboot_request(void) { return 0; }
+            static int screenshot_result;
+            static int start_result;
+            static int stop_result;
+            int screenshot_request(void) { return screenshot_result; }
+            int record_start(void) { return start_result; }
+            int record_stop(char *buffer, size_t capacity)
+            {
+                (void)capacity;
+                strcpy(buffer, "release all; wait 10ms; release all;\n");
+                return stop_result;
+            }
             int version_format(char *buffer, size_t capacity)
             {
                 (void)buffer;
@@ -180,22 +208,52 @@ class CommandFeatureTests(unittest.TestCase):
             {
                 char response[2048] = {0};
                 const char expected[] =
-                    "Command  \t\tDescription\n"
-                    "help     \t\tDisplay this help screen\n"
-                    "launch   \t\tLaunch an app by Title ID\n"
-                    "nosleep  \t\tControl automatic suspend prevention\n"
-                    "press    \t\tPress or position a synthetic input\n"
-                    "promote  \t\tPromote an extracted app directory\n"
-                    "quit     \t\tQuit an app by Title ID, or all apps\n"
-                    "reboot   \t\tReboot the console\n"
-                    "release  \t\tRelease a synthetic input\n"
-                    "screen   \t\tTurn the screen on or off\n"
-                    "uninstall\t\tUninstall an app by Title ID\n"
-                    "version  \t\tDisplay the Vita Companion version\n"
-                    "wait     \t\tWait for a duration such as 100ms or 3s\n";
+                    "Command   \t\tDescription\n"
+                    "help      \t\tDisplay this help screen\n"
+                    "launch    \t\tLaunch an app by Title ID\n"
+                    "nosleep   \t\tControl automatic suspend prevention\n"
+                    "press     \t\tPress or position a synthetic input\n"
+                    "promote   \t\tPromote an extracted app directory\n"
+                    "quit      \t\tQuit an app by Title ID, or all apps\n"
+                    "reboot    \t\tReboot the console\n"
+                    "record    \t\tStart or stop input recording\n"
+                    "release   \t\tRelease a synthetic input\n"
+                    "panel     \t\tTurn only the panel on or off: the app goes on\n"
+                    "screen    \t\tTurn the screen on or off\n"
+                    "screenshot\t\tRequest a native screenshot\n"
+                    "uninstall \t\tUninstall an app by Title ID\n"
+                    "usb       \t\tControl the USB connection: on, off, auto, manual, video or status\n"
+                    "version   \t\tDisplay the Vita Companion version\n"
+                    "wait      \t\tWait for a duration such as 100ms or 3s\n";
 
                 cmd_help(0, 0, response);
-                return strcmp(response, expected) == 0 ? 0 : 1;
+                if (strcmp(response, expected)) return 1;
+                {
+                    char *stop[] = {"record", "stop"};
+                    char *start[] = {"record", "start"};
+                    char *invalid[] = {"record", "invalid"};
+                    const cmd_definition *definition = cmd_get_definition("record");
+                    if (!definition || definition->validator(invalid, 2, response))
+                        return 2;
+                    cmd_record(stop, 2, response);
+                    if (strcmp(response, "release all; wait 10ms; release all;\n"))
+                        return 3;
+                    stop_result = -2;
+                    cmd_record(stop, 2, response);
+                    if (strcmp(response, "Error: No recording is active.\n")) return 4;
+                    cmd_record(start, 2, response);
+                    if (strcmp(response, "Recording started.\n")) return 5;
+                    start_result = -1;
+                    cmd_record(start, 2, response);
+                    if (strcmp(response, "Error: A recording is already active.\n")) return 6;
+                    cmd_screenshot(0, 0, response);
+                    if (strcmp(response, "Screenshot requested.\n")) return 7;
+                    screenshot_result = -1;
+                    cmd_screenshot(0, 0, response);
+                    if (strcmp(response, "Error: Native screenshot request is unavailable.\n"))
+                        return 8;
+                }
+                return 0;
             }
             """,
             ("src/cmd_definitions.c",),
@@ -211,8 +269,11 @@ class CommandFeatureTests(unittest.TestCase):
                 "vitasdk.h": r"""
                     #ifndef TEST_VITASDK_H
                     #define TEST_VITASDK_H
+                    #include <stdint.h>
+                    typedef int32_t SceInt32;
                     int sceAppMgrDestroyOtherApp(void);
                     int sceAppMgrDestroyAppByName(const char *name);
+                    int sceAppMgrGetRunningAppIdListForShell(int32_t *ids, int count);
                     int sceAppMgrLaunchAppByUri(int flags,
                         const char *uri);
                     int scePowerRequestDisplayOn(void);
@@ -513,8 +574,8 @@ class CommandFeatureTests(unittest.TestCase):
         self.assertIn("vitaCompanionKernelForceReboot", public_header)
         self.assertIn("vitaCompanionKernelRequestReboot", exports)
         self.assertIn("vitaCompanionKernelForceReboot", exports)
-        self.assertIn("minor: 12", exports)
-        self.assertIn("minor: 12", user_exports)
+        self.assertIn("minor: 13", exports)
+        self.assertIn("minor: 13", user_exports)
         self.assertIn("kernel/reboot.c", cmake_source)
         self.assertIn("kernel/threadmgr_event_flag_list.S", cmake_source)
         self.assertIn("SceSysconForDriver_stub", cmake_source)
@@ -1031,6 +1092,13 @@ class CommandFeatureTests(unittest.TestCase):
             static int api_version_call_count;
             static int reset_count;
 
+            int vitaCompanionKernelRecordStop(void *output, uint32_t capacity)
+            {
+                (void)output;
+                (void)capacity;
+                return 0;
+            }
+
             int vitaCompanionKernelGetApiVersion(void)
             {
                 ++api_version_call_count;
@@ -1109,6 +1177,13 @@ class CommandFeatureTests(unittest.TestCase):
             static int last_slot_and_active = -1;
             static int last_x = -1;
             static int last_y = -1;
+
+            int vitaCompanionKernelRecordStop(void *output, uint32_t capacity)
+            {
+                (void)output;
+                (void)capacity;
+                return 0;
+            }
 
             int vitaCompanionKernelGetApiVersion(void)
             {

@@ -68,7 +68,10 @@ add_executable(vitacompanion_kernel
         kernel/panel.h
         kernel/reboot.c
         kernel/reboot.h
+        kernel/recording.c
+        kernel/recording.h
         kernel/threadmgr_event_flag_list.S
+        kernel/ctrl_active_process.S
         kernel/touch_patch.c
         kernel/usb.c
         kernel/usb.h)
@@ -117,6 +120,7 @@ add_executable(vitacompanion
         src/log.h
         src/cmd.c
         src/cmd.h
+        src/cmd_dispatch.c
         src/net.c
         src/net.h
         src/nosleep.c
@@ -129,6 +133,15 @@ add_executable(vitacompanion
         src/promote_head_template.h
         src/reboot.c
         src/reboot.h
+        src/record.c
+        src/record.h
+        src/record_format.c
+        src/vsnprintf_shim.c
+        src/command_limits.h
+        src/screenshot.c
+        src/screenshot.h
+        src/screenshot_resolve.c
+        src/screenshot_resolve.h
         src/sha1.c
         src/sha1.h
         src/input.c
