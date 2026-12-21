@@ -141,7 +141,7 @@ echo 'press cross; wait 100ms; release cross' | nc IP_TO_PSVITA 1338
 | --------- | ------------------------------- | ---------------------------- |
 | `help`    | none                            | display the help screen      |
 | `launch`  | `<TITLEID>`                     | launch an application by id e.g. `launch VHBB00001` to launch the [Vita Homebrew Browser](https://github.com/devnoname120/vhbb) |
-| `nosleep` | `on`, `off`, `auto` or `status` | automatic suspend prevention: `on` always, `auto` (the default at boot) for 10 minutes after the last command or USB request, so a Vita left on the cable still goes to standby |
+| `nosleep` | `on`, `off`, `auto` or `status` | automatic suspend prevention: `on` always, `auto` (the default at boot) while on the PC's cable, and off it for 10 minutes after the last command or USB request. On the cable the panel alone goes dark after 10 minutes without a button or a touch (unless the PC darkened it) and lights again at the next one: the Vita stays reachable without a lit screen for hours |
 | `panel`   | `on` or `off`                   | turn only the panel (OLED or LCD) on or off. The app goes on running, for a game shown on another screen; `screen off` is the power button instead: it locks the console and stops the app. The power button turns the panel back on too |
 | `press`   | input target and values         | press a button, position a stick, or start/update a touch |
 | `promote` | `<directory>`                   | promote an extracted Vita application directory |

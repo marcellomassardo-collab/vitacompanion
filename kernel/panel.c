@@ -57,6 +57,11 @@ void vitacompanion_panel_request(int on)
     want_off = !on;
 }
 
+int vitacompanion_panel_wanted_off(void)
+{
+    return want_off;
+}
+
 void vitacompanion_panel_update(void)
 {
     int result;

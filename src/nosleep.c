@@ -2,6 +2,8 @@
 
 #include "log.h"
 
+#include <vitacompanion_kernel.h>
+
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <stdbool.h>
@@ -28,6 +30,9 @@ static bool nosleep_wanted(void)
     if (!nosleep_enabled)
         return false;
     if (!nosleep_auto)
+        return true;
+    /* on the PC's cable: always (the kernel module darkens the panel after 10 minutes without a button or a touch) */
+    if (vitaCompanionKernelUsbState() & VITACOMPANION_USB_CONNECTED)
         return true;
     return nosleep_last_use && sceKernelGetSystemTimeWide() - nosleep_last_use < NOSLEEP_AUTO_US;
 }

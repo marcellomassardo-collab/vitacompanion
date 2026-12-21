@@ -7,6 +7,7 @@
 #include "usb.h"
 
 #include <psp2kern/ctrl.h>
+#include <psp2kern/touch.h>
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/kernel/modulemgr.h>
 #include <psp2kern/kernel/suspend.h>
@@ -22,6 +23,13 @@
 #define SCE_TOUCH_PEEK_REGION_EXT_NID 0x2CF6D7E2
 #define SCE_TOUCH_READ_REGION_EXT_NID 0x9F0ACAF9
 #define USER_BUTTON_MASK 0x0000FFFF
+/* On the cable the Vita stays awake (the user plugin's no-sleep): its panel goes dark after this long without a button
+ * or a touch, unless it is dark already, and lights again at the next one. Off the cable: the Vita's own standby. */
+#define IDLE_PANEL_OFF_US (10ull * 60 * 1000 * 1000)
+
+int ksceTouchPeek(SceUInt32 port, SceTouchData *data, SceUInt32 count);
+static SceUInt64 last_input;
+static int dark_by_idle; /* the panel went dark here, not asked by the PC */
 
 typedef struct {
     int active;
@@ -161,6 +169,35 @@ static int ctrl_thread(unsigned int args, void *argp)
                 VITACOMPANION_ANALOG_CENTER, 0);
         }
         analog_was_active = analog_active;
+
+        /* someone at the Vita (its buttons or touch screen, or the PC's): the idle time starts again */
+        {
+            SceCtrlData pad;
+            SceTouchData touch;
+            static uint32_t pad_before;
+            const SceUInt64 now = ksceKernelGetSystemTimeWide();
+            int input = 0;
+
+            if (ksceCtrlPeekBufferPositive(0, &pad, 1) > 0)
+            {
+                input = pad.buttons != pad_before;
+                pad_before = pad.buttons;
+            }
+            if (ksceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) > 0 && touch.reportNum > 0)
+                input = 1;
+            if (input || !last_input || !pc_is_there)
+            {
+                last_input = now;
+                if (dark_by_idle && input)
+                    vitacompanion_panel_request(1);
+                dark_by_idle = 0;
+            }
+            else if (!dark_by_idle && now - last_input > IDLE_PANEL_OFF_US && !vitacompanion_panel_wanted_off())
+            {
+                vitacompanion_panel_request(0); /* (dark already, asked by the PC: left to the PC) */
+                dark_by_idle = 1;
+            }
+        }
 
         vitacompanion_panel_update();
         ksceKernelDelayThread(CTRL_REFRESH_US);
@@ -506,6 +543,8 @@ int vitaCompanionKernelReset(void)
 
 int vitaCompanionKernelSetPanel(int on)
 {
+    dark_by_idle = 0; /* the PC decides now (a button or touch no longer lights it) */
+    last_input = ksceKernelGetSystemTimeWide();
     vitacompanion_panel_request(on);
     return 0;
 }

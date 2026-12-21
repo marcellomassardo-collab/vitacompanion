@@ -86,6 +86,7 @@ target_link_libraries(vitacompanion_kernel
   taihenForKernel_stub
   taihenModuleUtils_stub
   SceCtrlForDriver_stub
+  SceTouchForDriver_stub
   SceKernelSuspendForDriver_stub
   SceSysmemForDriver_stub
   SceSysconForDriver_stub
