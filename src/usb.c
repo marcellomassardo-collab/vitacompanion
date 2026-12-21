@@ -22,6 +22,7 @@
 
 #include "cmd.h"
 #include "usb.h"
+#include "nosleep.h"
 
 #define BLOCK_SIZE 512
 #define CHUNK_SIZE VITACOMPANION_USB_MAX_TRANSFER
@@ -353,6 +354,7 @@ static void do_list(const usb_request *request)
 
 static void handle_request(usb_request *request)
 {
+    nosleep_activity();
     SceIoStat stat;
     size_t first;
     int result;

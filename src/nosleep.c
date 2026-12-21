@@ -12,6 +12,25 @@ static SceUID nosleep_thid = -1;
 static SceUID nosleep_mtx = -1;
 static volatile bool nosleep_enabled = true;
 static volatile bool nosleep_locked = false;
+/* auto (the default): awake only for NOSLEEP_AUTO_US after the PC last used the link (a command or a USB request),
+ * so a Vita left on the cable still goes to standby: 5 hours with a lit lock screen otherwise (the OLED) */
+#define NOSLEEP_AUTO_US (10ull * 60 * 1000 * 1000)
+static volatile bool nosleep_auto = true;
+static volatile SceUInt64 nosleep_last_use;
+
+void nosleep_activity(void)
+{
+    nosleep_last_use = sceKernelGetSystemTimeWide();
+}
+
+static bool nosleep_wanted(void)
+{
+    if (!nosleep_enabled)
+        return false;
+    if (!nosleep_auto)
+        return true;
+    return nosleep_last_use && sceKernelGetSystemTimeWide() - nosleep_last_use < NOSLEEP_AUTO_US;
+}
 
 static void nosleep_lock(void)
 {
@@ -56,7 +75,7 @@ static int nosleep_thread(unsigned int args, void *argp)
 
     while (run)
     {
-        if (nosleep_enabled)
+        if (nosleep_wanted())
         {
             nosleep_lock();
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
@@ -82,6 +101,7 @@ int nosleep_start(void)
         return -1;
 
     nosleep_enabled = true;
+    nosleep_auto = true;
     nosleep_mtx = sceKernelCreateMutex(
         "vitacompanion_nosleep_mutex", 0, 0, NULL);
     if (nosleep_mtx < 0)
@@ -129,6 +149,7 @@ void nosleep_end(void)
 void nosleep_set_enabled(bool enabled)
 {
     nosleep_enabled = enabled;
+    nosleep_auto = false;
 
     if (enabled)
     {
@@ -144,4 +165,16 @@ void nosleep_set_enabled(bool enabled)
 bool nosleep_is_enabled(void)
 {
     return nosleep_enabled;
+}
+
+void nosleep_set_auto(void)
+{
+    nosleep_auto = true;
+    nosleep_enabled = true;
+    nosleep_activity();
+}
+
+bool nosleep_is_auto(void)
+{
+    return nosleep_auto && nosleep_enabled;
 }

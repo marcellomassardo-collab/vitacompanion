@@ -135,10 +135,14 @@ void cmd_nosleep(char **arg_list, size_t arg_count, char *res_msg) {
   } else if (!strcmp(state, "off")) {
     nosleep_set_enabled(false);
     strcpy(res_msg, "No-sleep disabled.\n");
+  } else if (!strcmp(state, "auto")) {
+    nosleep_set_auto();
+    strcpy(res_msg, "No-sleep for 10 minutes after the last command.\n");
   } else if (!strcmp(state, "status")) {
-    strcpy(res_msg, nosleep_is_enabled() ? "No-sleep enabled.\n" : "No-sleep disabled.\n");
+    strcpy(res_msg, nosleep_is_auto() ? "No-sleep for 10 minutes after the last command.\n" :
+        nosleep_is_enabled() ? "No-sleep enabled.\n" : "No-sleep disabled.\n");
   } else {
-    strcpy(res_msg, "Error: param should be 'on', 'off' or 'status'\n");
+    strcpy(res_msg, "Error: param should be 'on', 'off', 'auto' or 'status'\n");
   }
 }
 

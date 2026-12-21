@@ -1,4 +1,5 @@
 #include "cmd.h"
+#include "nosleep.h"
 
 #include "cmd_definitions.h"
 #include "parser.h"
@@ -94,6 +95,7 @@ static void response_append(char* response, const char* addition)
 
 void cmd_handle(char* cmd, unsigned int cmd_size, char* res_msg)
 {
+    nosleep_activity();
     char* command_strings[CMD_MAX] = {0};
     parsed_command commands[CMD_MAX] = {0};
     size_t command_count = 0;
