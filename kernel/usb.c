@@ -143,6 +143,7 @@ static SceUdcdDeviceRequest rx_request;
 static SceUdcdDeviceRequest tx_request;
 static SceUdcdDeviceRequest control_request;
 static volatile int rx_posted;
+static volatile int tx_posted; /* the USB controller still owns tx_request: it is not touched until it gives it back */
 static unsigned int rx_posted_size;
 
 static unsigned char line_coding[64] __attribute__((aligned(64))) = {
@@ -269,6 +270,7 @@ static void rx_complete(SceUdcdDeviceRequest *req)
 static void tx_complete(SceUdcdDeviceRequest *req)
 {
     (void)req;
+    tx_posted = 0;
     ksceKernelSetEventFlag(event_flag, EVENT_TX);
 }
 
@@ -339,6 +341,7 @@ static int start_usb(void)
     }
 
     rx_posted = 0;
+    tx_posted = 0;
     connected = 0;
     ksceKernelClearEventFlag(event_flag, 0);
 
@@ -415,6 +418,7 @@ static int use_vitastream(void)
         return 0;
 
     rx_posted = 0;
+    tx_posted = 0;
     ksceKernelClearEventFlag(event_flag, 0);
     shared = 1;
     active = 1;
@@ -511,7 +515,11 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
     {
         ksceUdcdReqCancelAll(endpoint_out);
         wait_event(EVENT_RX, 100 * 1000);
-        rx_posted = 0;
+        if (rx_posted)
+        {
+            result = ERROR_TIMEOUT; /* not given back yet: never reused while the controller owns it */
+            goto done;
+        }
     }
     if (!rx_posted)
     {
@@ -583,6 +591,15 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
     if (!active || !is_connected())
         goto done;
 
+    /* a send that timed out and was cancelled: wait for the controller to give the request back */
+    if (tx_posted)
+        wait_event(EVENT_TX, timeout_us);
+    if (tx_posted)
+    {
+        result = ERROR_TIMEOUT;
+        goto done;
+    }
+
     result = ksceKernelCopyFromUser(tx_buffer, buffer, size);
     if (result < 0)
         goto done;
@@ -594,9 +611,13 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
     tx_request.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT;
     tx_request.size = size;
     tx_request.onComplete = tx_complete;
+    tx_posted = 1;
     result = ksceUdcdReqSend(&tx_request);
     if (result < 0)
+    {
+        tx_posted = 0;
         goto done;
+    }
 
     result = wait_event(EVENT_TX, timeout_us);
     if (result < 0)
