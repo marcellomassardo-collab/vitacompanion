@@ -22,6 +22,7 @@ int vitaCompanionKernelForceReboot(void);
 #define VITACOMPANION_USB_CONNECTED 2
 #define VITACOMPANION_USB_ERROR_NOT_CONNECTED ((int)0x80AA0001)
 #define VITACOMPANION_USB_ERROR_TIMEOUT ((int)0x80AA0002)
+#define VITACOMPANION_USB_ERROR_BUSY ((int)0x80AA0003) /* lent to an app */
 
 int vitaCompanionKernelUsbStart(void);
 int vitaCompanionKernelUsbStop(void);
@@ -30,3 +31,6 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
     unsigned int timeout_us);
 int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
     unsigned int timeout_us);
+/* 1: this app borrows the line (the others get VITACOMPANION_USB_ERROR_BUSY); 0: gives it back. Kept while used
+ * at least every 3 seconds. */
+int vitaCompanionKernelUsbLend(int on);

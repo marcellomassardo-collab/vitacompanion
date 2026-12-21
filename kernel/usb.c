@@ -32,6 +32,7 @@
 
 #define ERROR_NOT_CONNECTED VITACOMPANION_USB_ERROR_NOT_CONNECTED
 #define ERROR_TIMEOUT VITACOMPANION_USB_ERROR_TIMEOUT
+#define ERROR_BUSY VITACOMPANION_USB_ERROR_BUSY
 
 static SceUdcdEndpoint endpoints[4] = {
     {USB_ENDPOINT_OUT, 0, 0, 0},
@@ -104,6 +105,32 @@ static volatile int connected;
 static int shared;
 static int (*shared_connected)(void);
 static SceUdcdEndpoint *endpoint_out = &endpoints[EP_OUT];
+
+/*
+ * An app can borrow the line (a second screen: the PC sends it pictures). Reads and writes of everyone else then
+ * fail with ERROR_BUSY, until the app gives it back or stops using it for LEND_IDLE_US (closed or crashed).
+ * io_mutex: one reader or writer at a time, so the borrower never shares a request with the plugin's thread.
+ */
+#define LEND_IDLE_US (3 * 1000 * 1000)
+static SceUID io_mutex = -1;
+static SceUID lender;
+static SceUInt64 lender_seen;
+
+/* 0 = this process may use the line (and keeps its loan alive), ERROR_BUSY = lent to another */
+static int lend_check(void)
+{
+    const SceUID me = ksceKernelGetProcessId();
+    const SceUInt64 now = ksceKernelGetSystemTimeWide();
+    if (lender && lender != me)
+    {
+        if (now - lender_seen < LEND_IDLE_US)
+            return ERROR_BUSY;
+        lender = 0;
+    }
+    if (lender == me)
+        lender_seen = now;
+    return 0;
+}
 static SceUdcdEndpoint *endpoint_in = &endpoints[EP_IN];
 
 #define VITASTREAM_GET_ENDPOINTS_NID 0x0F80E8D3
@@ -470,6 +497,12 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         return -1;
 
     ENTER_SYSCALL(state);
+    if (lend_check() < 0)
+    {
+        EXIT_SYSCALL(state);
+        return ERROR_BUSY;
+    }
+    ksceKernelLockMutex(io_mutex, 1, NULL);
     result = ERROR_NOT_CONNECTED;
     if (!active || !is_connected())
         goto done;
@@ -525,6 +558,7 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
             result = copied;
     }
 done:
+    ksceKernelUnlockMutex(io_mutex, 1);
     EXIT_SYSCALL(state);
     return result;
 }
@@ -539,6 +573,12 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
         return -1;
 
     ENTER_SYSCALL(state);
+    if (lend_check() < 0)
+    {
+        EXIT_SYSCALL(state);
+        return ERROR_BUSY;
+    }
+    ksceKernelLockMutex(io_mutex, 1, NULL);
     result = ERROR_NOT_CONNECTED;
     if (!active || !is_connected())
         goto done;
@@ -571,12 +611,39 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
         result = tx_request.returnCode < 0 ?
             tx_request.returnCode : (int)size;
 done:
+    ksceKernelUnlockMutex(io_mutex, 1);
+    EXIT_SYSCALL(state);
+    return result;
+}
+
+/* on: the calling process borrows the line (waits for a read in progress to end); off: gives it back */
+int vitaCompanionKernelUsbLend(int on)
+{
+    uint32_t state;
+    int result = 0;
+
+    ENTER_SYSCALL(state);
+    ksceKernelLockMutex(io_mutex, 1, NULL);
+    if (on)
+    {
+        if (lend_check() < 0)
+            result = ERROR_BUSY;
+        else
+        {
+            lender = ksceKernelGetProcessId();
+            lender_seen = ksceKernelGetSystemTimeWide();
+        }
+    }
+    else if (lender == ksceKernelGetProcessId())
+        lender = 0;
+    ksceKernelUnlockMutex(io_mutex, 1);
     EXIT_SYSCALL(state);
     return result;
 }
 
 int vitacompanion_usb_init(void)
 {
+    io_mutex = ksceKernelCreateMutex("vitacompanion_usb_io", 0, 0, NULL);
     event_flag = ksceKernelCreateEventFlag("vitacompanion_usb_event",
         SCE_EVENT_WAITMULTIPLE, 0, NULL);
     if (event_flag < 0)
@@ -605,6 +672,9 @@ void vitacompanion_usb_term(void)
     buffer_uid = -1;
     if (usb_mutex >= 0)
         ksceKernelDeleteMutex(usb_mutex);
+    if (io_mutex >= 0)
+        ksceKernelDeleteMutex(io_mutex);
+    io_mutex = -1;
     if (event_flag >= 0)
         ksceKernelDeleteEventFlag(event_flag);
     usb_mutex = -1;
