@@ -11,6 +11,7 @@
 
 #define OLED_BUSY ((int)0x803F0A05)
 #define RETRIES 100
+#define LOOK_AGAIN 60 /* rounds between two looks at a panel that should be dark */
 
 int module_get_export_func(SceUID pid, const char *modname,
     uint32_t libnid, uint32_t funcnid, uintptr_t *func);
@@ -19,10 +20,13 @@ enum { PANEL_ON, PANEL_OFF, PANEL_GET, PANEL_SET, PANEL_FUNCTIONS };
 
 static uintptr_t panel[PANEL_FUNCTIONS];
 static int panel_state; /* 0 not looked up yet, 1 OLED, 2 LCD, -1 neither */
-static int brightness;
+static int brightness = 32768; /* (of 65536, until the real one is read) */
 static int is_off;
 static int tries;
+static int dark_reading; /* what the panel answers once it is off */
+static int rounds;
 static volatile int want_off;
+static volatile int asked; /* a new request: look at the panel, not at what we remember */
 
 static int find(const char *module, uint32_t library, const uint32_t *nids,
     uintptr_t *out)
@@ -55,6 +59,7 @@ void vitacompanion_panel_request(int on)
 {
     tries = 0;
     want_off = !on;
+    asked = 1;
 }
 
 int vitacompanion_panel_wanted_off(void)
@@ -66,6 +71,20 @@ void vitacompanion_panel_update(void)
 {
     int result;
 
+    /* The system lights the panel by itself (an app starts, the lock screen
+     * opens): remembering "off" would then make every later "off" do nothing. */
+    if (is_off && want_off && panel_state > 0
+        && (asked || ++rounds >= LOOK_AGAIN))
+    {
+        rounds = 0;
+        if (asked || ((int (*)(void))panel[PANEL_GET])() != dark_reading)
+        {
+            is_off = 0;
+            tries = 0;
+        }
+    }
+    asked = 0;
+
     if (want_off == is_off || tries >= RETRIES)
         return;
     if (!panel_state)
@@ -76,9 +95,16 @@ void vitacompanion_panel_update(void)
     ++tries;
     if (want_off)
     {
-        brightness = ((int (*)(void))panel[PANEL_GET])();
-        if (brightness > 0 && ((int (*)(void))panel[PANEL_OFF])() >= 0)
+        const int level = ((int (*)(void))panel[PANEL_GET])();
+
+        if (level > 0) /* (0 = dark already: that is not the level to go back to) */
+            brightness = level;
+        if (level <= 0 || ((int (*)(void))panel[PANEL_OFF])() >= 0)
+        {
             is_off = 1;
+            rounds = 0;
+            dark_reading = ((int (*)(void))panel[PANEL_GET])();
+        }
         return;
     }
 
