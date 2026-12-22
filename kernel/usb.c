@@ -116,6 +116,7 @@ static SceUdcdDeviceRequest rx_request;
 static SceUdcdDeviceRequest tx_request;
 static SceUdcdDeviceRequest control_request;
 static volatile int rx_posted;
+static int rx_unread; /* queued, and what it received not handed out yet */
 static unsigned int rx_posted_size;
 
 static unsigned char line_coding[64] __attribute__((aligned(64))) = {
@@ -312,6 +313,7 @@ static int start_usb(void)
     }
 
     rx_posted = 0;
+    rx_unread = 0;
     connected = 0;
     ksceKernelClearEventFlag(event_flag, 0);
 
@@ -388,6 +390,7 @@ static int use_vitastream(void)
         return 0;
 
     rx_posted = 0;
+    rx_unread = 0;
     ksceKernelClearEventFlag(event_flag, 0);
     shared = 1;
     active = 1;
@@ -458,7 +461,8 @@ int vitaCompanionKernelUsbState(void)
 
 /*
  * Receives up to size bytes, returning early after a short packet. A request
- * that times out stays queued and is picked up by the next call.
+ * that times out stays queued and is picked up by the next call, also when it
+ * completes between the two.
  */
 int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
     unsigned int timeout_us)
@@ -480,7 +484,12 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         wait_event(EVENT_RX, 100 * 1000);
         rx_posted = 0;
     }
-    if (!rx_posted)
+    /* Cancelled, failed or too long for this caller: nothing to hand out. */
+    if (!rx_posted && rx_unread && (rx_request.returnCode < 0 ||
+            rx_request.transmitted <= 0 ||
+            rx_request.transmitted > (int)size))
+        rx_unread = 0;
+    if (!rx_unread)
     {
         ksceKernelClearEventFlag(event_flag, ~EVENT_RX);
         memset(&rx_request, 0, sizeof(rx_request));
@@ -491,25 +500,32 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         rx_request.onComplete = rx_complete;
         rx_posted_size = size;
         rx_posted = 1;
+        rx_unread = 1;
         result = ksceUdcdReqRecv(&rx_request);
         if (result < 0)
         {
             rx_posted = 0;
+            rx_unread = 0;
             goto done;
         }
     }
 
-    result = wait_event(EVENT_RX, timeout_us);
-    if (result < 0)
+    if (rx_posted && wait_event(EVENT_RX, timeout_us) < 0 && rx_posted)
     {
         result = ERROR_TIMEOUT;
         goto done;
     }
-    if (!is_connected() || rx_posted)
+    if (!is_connected())
     {
         result = ERROR_NOT_CONNECTED;
         goto done;
     }
+    if (rx_posted)
+    {
+        result = ERROR_TIMEOUT; /* a late event of the previous request */
+        goto done;
+    }
+    rx_unread = 0;
     if (rx_request.returnCode < 0)
     {
         result = rx_request.returnCode;
