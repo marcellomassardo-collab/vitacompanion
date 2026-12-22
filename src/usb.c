@@ -222,11 +222,22 @@ static void do_get(const usb_request *request)
     for (left = size; result >= 0 && left > 0;)
     {
         int wanted = left < GET_CHUNK_SIZE ? (int)left : GET_CHUNK_SIZE;
-        int got = sceIoRead(fd, chunk, wanted);
+        int got = 0;
 
+        while (got < wanted)
+        {
+            int count = sceIoRead(fd, chunk + got, wanted - got);
+
+            if (count < 0)
+                result = count;
+            if (count <= 0)
+                break;
+            got += count;
+        }
+        /* A failed read ends the stream: the host times out instead of saving zeros as if they were the file. */
+        if (result < 0)
+            break;
         /* The size was already announced: pad if the file shrank. */
-        if (got < 0)
-            got = 0;
         if (got < wanted)
             memset(chunk + got, 0, wanted - got);
         result = send_stream(chunk, wanted);

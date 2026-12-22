@@ -143,6 +143,7 @@ static SceUdcdDeviceRequest rx_request;
 static SceUdcdDeviceRequest tx_request;
 static SceUdcdDeviceRequest control_request;
 static volatile int rx_posted;
+static int rx_unread; /* a request was queued and what it received has not been handed out yet */
 static volatile int tx_posted; /* the USB controller still owns tx_request: it is not touched until it gives it back */
 static unsigned int rx_posted_size;
 
@@ -341,6 +342,7 @@ static int start_usb(void)
     }
 
     rx_posted = 0;
+    rx_unread = 0;
     tx_posted = 0;
     connected = 0;
     ksceKernelClearEventFlag(event_flag, 0);
@@ -418,6 +420,7 @@ static int use_vitastream(void)
         return 0;
 
     rx_posted = 0;
+    rx_unread = 0;
     tx_posted = 0;
     ksceKernelClearEventFlag(event_flag, 0);
     shared = 1;
@@ -489,7 +492,8 @@ int vitaCompanionKernelUsbState(void)
 
 /*
  * Receives up to size bytes, returning early after a short packet. A request
- * that times out stays queued and is picked up by the next call.
+ * that times out stays queued and is picked up by the next call, also when it
+ * completes between the two.
  */
 int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
     unsigned int timeout_us)
@@ -501,12 +505,10 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         return -1;
 
     ENTER_SYSCALL(state);
-    if (lend_check() < 0)
-    {
-        EXIT_SYSCALL(state);
-        return ERROR_BUSY;
-    }
     ksceKernelLockMutex(io_mutex, 1, NULL);
+    result = ERROR_BUSY; /* (asked with the mutex: the line may be lent while waiting for it) */
+    if (lend_check() < 0)
+        goto done;
     result = ERROR_NOT_CONNECTED;
     if (!active || !is_connected())
         goto done;
@@ -521,7 +523,12 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
             goto done;
         }
     }
-    if (!rx_posted)
+    /* cancelled, failed or too long for this caller: nothing to hand out */
+    if (!rx_posted && rx_unread && (rx_request.returnCode < 0 ||
+            rx_request.transmitted <= 0 ||
+            rx_request.transmitted > (int)size))
+        rx_unread = 0;
+    if (!rx_unread)
     {
         ksceKernelClearEventFlag(event_flag, ~EVENT_RX);
         memset(&rx_request, 0, sizeof(rx_request));
@@ -532,25 +539,32 @@ int vitaCompanionKernelUsbRead(void *buffer, unsigned int size,
         rx_request.onComplete = rx_complete;
         rx_posted_size = size;
         rx_posted = 1;
+        rx_unread = 1;
         result = ksceUdcdReqRecv(&rx_request);
         if (result < 0)
         {
             rx_posted = 0;
+            rx_unread = 0;
             goto done;
         }
     }
 
-    result = wait_event(EVENT_RX, timeout_us);
-    if (result < 0)
+    if (rx_posted && wait_event(EVENT_RX, timeout_us) < 0 && rx_posted)
     {
         result = ERROR_TIMEOUT;
         goto done;
     }
-    if (!is_connected() || rx_posted)
+    if (!is_connected())
     {
         result = ERROR_NOT_CONNECTED;
         goto done;
     }
+    if (rx_posted)
+    {
+        result = ERROR_TIMEOUT; /* (a late event of the request before) */
+        goto done;
+    }
+    rx_unread = 0;
     if (rx_request.returnCode < 0)
     {
         result = rx_request.returnCode;
@@ -581,12 +595,10 @@ int vitaCompanionKernelUsbWrite(const void *buffer, unsigned int size,
         return -1;
 
     ENTER_SYSCALL(state);
-    if (lend_check() < 0)
-    {
-        EXIT_SYSCALL(state);
-        return ERROR_BUSY;
-    }
     ksceKernelLockMutex(io_mutex, 1, NULL);
+    result = ERROR_BUSY; /* (asked with the mutex: the line may be lent while waiting for it) */
+    if (lend_check() < 0)
+        goto done;
     result = ERROR_NOT_CONNECTED;
     if (!active || !is_connected())
         goto done;
