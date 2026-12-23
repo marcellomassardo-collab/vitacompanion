@@ -64,6 +64,8 @@ add_library(ftpvita STATIC
 
 add_executable(vitacompanion_kernel
         kernel/main.c
+        kernel/charge.c
+        kernel/charge.h
         kernel/panel.c
         kernel/panel.h
         kernel/reboot.c
@@ -118,6 +120,8 @@ add_executable(vitacompanion
         src/heap.h
         src/log.c
         src/log.h
+        src/charge.c
+        src/charge.h
         src/cmd.c
         src/cmd.h
         src/cmd_dispatch.c

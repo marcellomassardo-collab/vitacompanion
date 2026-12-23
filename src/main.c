@@ -13,6 +13,7 @@
 #include "input.h"
 #include "log.h"
 #include "net.h"
+#include "charge.h"
 #include "nosleep.h"
 #include "usb.h"
 
@@ -66,6 +67,7 @@ int __unused module_start(SceSize argc, const void* args)
         return result;
     }
 
+    charge_start();
     result = usb_start();
     LOG("usb_start: 0x%08X\n", result);
 

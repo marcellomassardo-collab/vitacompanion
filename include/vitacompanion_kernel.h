@@ -14,6 +14,23 @@ int vitaCompanionKernelSetAnalog(int stick, int x, int y, int active);
 int vitaCompanionKernelSetTouch(int port, int slot_and_active, int x, int y);
 int vitaCompanionKernelReset(void);
 int vitaCompanionKernelSetPanel(int on);
+
+enum vitacompanion_charge_value
+{
+    VITACOMPANION_CHARGE_LIMIT,
+    VITACOMPANION_CHARGE_HELD, /* 1 while the limit keeps the battery from charging */
+    VITACOMPANION_CHARGE_PERCENT,
+    VITACOMPANION_CHARGE_CHARGING,
+    VITACOMPANION_CHARGE_ONLINE,
+    VITACOMPANION_CHARGE_MILLIVOLT,
+    VITACOMPANION_CHARGE_MILLIAMPERE,
+    VITACOMPANION_CHARGE_TEMPERATURE, /* hundredths of a degree */
+    VITACOMPANION_CHARGE_CYCLES
+};
+
+/* The percentage where charging stops, 0 for none. */
+int vitaCompanionKernelSetChargeLimit(int percent);
+int vitaCompanionKernelGetCharge(int what);
 int vitaCompanionKernelRequestReboot(void);
 int vitaCompanionKernelForceReboot(void);
 int vitaCompanionKernelRecordStart(void);

@@ -1,5 +1,6 @@
 #include "cmd_definitions.h"
 #include "input.h"
+#include "charge.h"
 #include "nosleep.h"
 
 #include <vitacompanion_kernel.h>
@@ -33,6 +34,7 @@ static bool append_help_line(char **cursor, size_t *remaining,
     const char *description);
 
 const cmd_definition cmd_definitions[] = {
+    {.name = "charge", .description = "Stop charging at a limit: 50 to 95, full or status", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_charge},
     {.name = "help", .description = "Display this help screen", .min_arg_count = 0, .max_arg_count = 0, .validator = NULL, .executor = &cmd_help},
     {.name = "launch", .description = "Launch an app by Title ID", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_launch},
     {.name = "nosleep", .description = "Control automatic suspend prevention", .min_arg_count = 1, .max_arg_count = 1, .validator = NULL, .executor = &cmd_nosleep},

@@ -26,4 +26,6 @@ vitacompanion_kernel:
         - vitaCompanionKernelUsbWrite
         - vitaCompanionKernelGetPlayer2
         - vitaCompanionKernelSetPanel
+        - vitaCompanionKernelSetChargeLimit
+        - vitaCompanionKernelGetCharge
         - vitaCompanionKernelUsbLend

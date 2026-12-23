@@ -2,6 +2,7 @@
 #include <vitacompanion_kernel.h>
 
 #include "touch_patch.h"
+#include "charge.h"
 #include "panel.h"
 #include "reboot.h"
 #include "recording.h"
@@ -315,6 +316,7 @@ static int ctrl_thread(unsigned int args, void *argp)
         }
 
         vitacompanion_panel_update();
+        vitacompanion_charge_update();
         ksceKernelDelayThread(CTRL_REFRESH_US);
     }
 
@@ -671,6 +673,23 @@ int vitaCompanionKernelSetPanel(int on)
     return 0;
 }
 
+int vitaCompanionKernelSetChargeLimit(int percent)
+{
+    vitacompanion_charge_set_limit(percent > 0 && percent < 100 ? percent : 0);
+    return 0;
+}
+
+int vitaCompanionKernelGetCharge(int what)
+{
+    uint32_t sys;
+    int result;
+
+    ENTER_SYSCALL(sys);
+    result = vitacompanion_charge_get(what);
+    EXIT_SYSCALL(sys);
+    return result;
+}
+
 int vitaCompanionKernelRequestReboot(void)
 {
     return vitacompanion_reboot_request_power_event();
@@ -804,6 +823,7 @@ int module_stop(SceSize argc, const void *args)
         ctrl_thread_id = -1;
     }
 
+    vitacompanion_charge_end();
     release_touch_hooks();
     reset_ctrl_emulation();
 
