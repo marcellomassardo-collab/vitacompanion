@@ -84,6 +84,10 @@ static int nosleep_thread(unsigned int args, void *argp)
         {
             nosleep_lock();
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+            /* The system's own timer turns the display off even so, and the app and the video for the PC stop with it.
+             * Held on the cable only: there the kernel module darkens the panel by itself when nobody touches the Vita. */
+            if (vitaCompanionKernelUsbState() & VITACOMPANION_USB_CONNECTED)
+                sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
         }
         else
         {
