@@ -40,6 +40,8 @@
 #define ACK_MAGIC 0x31414356     /* VCA1 */
 #define REPLY_MAGIC 0x31524356   /* VCR1 */
 #define CMD_RESPONSE_SIZE 8192
+#define COMMAND_TIMEOUT_US (45 * 1000 * 1000)
+#define COMMANDS_LEFT_MAX 3
 
 enum
 {
@@ -173,22 +175,122 @@ static int send_data_reply(const usb_request *request, const void *data,
     return result;
 }
 
+/*
+ * Commands run on a thread of their own. One that never returns (the shell
+ * waiting for a program that cannot close) used to take the whole link with
+ * it: nothing else worked over the cable, not even a restart.
+ */
+enum { JOB_RUNNING, JOB_DONE, JOB_LEFT };
+
+typedef struct
+{
+    SceUID thread;
+    SceUID go;
+    SceUID done;
+    volatile int state;
+    volatile int quit;
+    char command[BLOCK_SIZE];
+    char response[CMD_RESPONSE_SIZE];
+} command_job;
+
+static command_job *job;
+static int jobs_left;
+
+static void job_free(command_job *j)
+{
+    if (j->go >= 0)
+        sceKernelDeleteSema(j->go);
+    if (j->done >= 0)
+        sceKernelDeleteSema(j->done);
+    free(j);
+}
+
+static int job_thread(unsigned int args, void *argp)
+{
+    command_job *j = *(command_job **)argp;
+
+    (void)args;
+    while (sceKernelWaitSema(j->go, 1, NULL) >= 0 && !j->quit)
+    {
+        cmd_handle(j->command, strlen(j->command), j->response);
+        if (__atomic_exchange_n(&j->state, JOB_DONE, __ATOMIC_ACQ_REL) == JOB_LEFT)
+        {
+            __atomic_sub_fetch(&jobs_left, 1, __ATOMIC_ACQ_REL);
+            job_free(j);
+            return sceKernelExitDeleteThread(0);
+        }
+        sceKernelSignalSema(j->done, 1);
+    }
+    return 0;
+}
+
+static command_job *job_start(void)
+{
+    command_job *j = calloc(1, sizeof(*j));
+
+    if (!j)
+        return NULL;
+    j->go = sceKernelCreateSema("vitacompanion_go", 0, 0, 1, NULL);
+    j->done = sceKernelCreateSema("vitacompanion_done", 0, 0, 1, NULL);
+    j->thread = sceKernelCreateThread("vitacompanion_usb_command", job_thread,
+        0x40, 0x10000, 0, 0, NULL);
+    if (j->go < 0 || j->done < 0 || j->thread < 0 ||
+        sceKernelStartThread(j->thread, sizeof(j), &j) < 0)
+    {
+        if (j->thread >= 0)
+            sceKernelDeleteThread(j->thread);
+        job_free(j);
+        return NULL;
+    }
+    return j;
+}
+
+static void job_end(void)
+{
+    if (!job)
+        return;
+    job->quit = 1;
+    sceKernelSignalSema(job->go, 1);
+    sceKernelWaitThreadEnd(job->thread, NULL, NULL);
+    sceKernelDeleteThread(job->thread);
+    job_free(job);
+    job = NULL;
+}
+
 static void do_command(const usb_request *request)
 {
-    char command[sizeof(request->text) + 1];
-    char *response = malloc(CMD_RESPONSE_SIZE);
+    static const char stuck[] =
+        "Error: the command does not end, the shell may be stuck.\n";
+    SceUInt32 wait = COMMAND_TIMEOUT_US;
 
-    if (!response)
+    if (!job && jobs_left < COMMANDS_LEFT_MAX)
+        job = job_start();
+    if (!job)
     {
-        send_reply(request, -1, 0);
+        if (jobs_left)
+            send_data_reply(request, stuck, strlen(stuck));
+        else
+            send_reply(request, -1, 0);
         return;
     }
-    memcpy(command, request->text, sizeof(request->text));
-    command[sizeof(request->text)] = '\0';
-    response[0] = '\0';
-    cmd_handle(command, strlen(command), response);
-    send_data_reply(request, response, strlen(response));
-    free(response);
+    memcpy(job->command, request->text, sizeof(request->text));
+    job->command[sizeof(request->text)] = '\0';
+    job->response[0] = '\0';
+    job->state = JOB_RUNNING;
+    sceKernelSignalSema(job->go, 1);
+    if (sceKernelWaitSema(job->done, 1, &wait) < 0)
+    {
+        __atomic_add_fetch(&jobs_left, 1, __ATOMIC_ACQ_REL);
+        if (__atomic_exchange_n(&job->state, JOB_LEFT, __ATOMIC_ACQ_REL) != JOB_DONE)
+        {
+            job = NULL; /* its thread frees it, if it ever comes back */
+            send_data_reply(request, stuck, strlen(stuck));
+            return;
+        }
+        __atomic_sub_fetch(&jobs_left, 1, __ATOMIC_ACQ_REL);
+        sceKernelWaitSema(job->done, 1, NULL); /* it ended just then */
+    }
+    send_data_reply(request, job->response, strlen(job->response));
 }
 
 static void do_get(const usb_request *request)
@@ -516,6 +618,7 @@ void usb_end(void)
     sceKernelWaitThreadEnd(usb_thid, NULL, NULL);
     sceKernelDeleteThread(usb_thid);
     usb_thid = -1;
+    job_end();
     free(chunk);
     chunk = NULL;
 }
