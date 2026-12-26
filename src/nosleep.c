@@ -37,6 +37,24 @@ static bool nosleep_wanted(void)
     return nosleep_last_use && sceKernelGetSystemTimeWide() - nosleep_last_use < NOSLEEP_AUTO_US;
 }
 
+/* The link goes away for up to twenty seconds when a program on the PC takes the video or the Vita has just started.
+ * The system's timer turned the display off in that gap, and the lock screen came up over the program. */
+#define NOSLEEP_CABLE_GAP_US (60ull * 1000 * 1000)
+
+static bool nosleep_on_cable(void)
+{
+    static SceUInt64 last;
+    static bool seen;
+
+    if (vitaCompanionKernelUsbState() & VITACOMPANION_USB_CONNECTED)
+    {
+        seen = true;
+        last = sceKernelGetSystemTimeWide();
+        return true;
+    }
+    return seen && sceKernelGetSystemTimeWide() - last < NOSLEEP_CABLE_GAP_US;
+}
+
 static void nosleep_lock(void)
 {
     if (nosleep_mtx >= 0)
@@ -86,7 +104,7 @@ static int nosleep_thread(unsigned int args, void *argp)
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
             /* The system's own timer turns the display off even so, and the app and the video for the PC stop with it.
              * Held on the cable only: there the kernel module darkens the panel by itself when nobody touches the Vita. */
-            if (vitaCompanionKernelUsbState() & VITACOMPANION_USB_CONNECTED)
+            if (nosleep_on_cable())
                 sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
         }
         else

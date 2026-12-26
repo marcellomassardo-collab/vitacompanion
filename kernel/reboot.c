@@ -2,6 +2,7 @@
 
 #include <psp2kern/kernel/syscon.h>
 #include <psp2kern/kernel/sysmem.h>
+#include <psp2kern/kernel/threadmgr.h>
 #include <psp2kern/kernel/threadmgr/event_flags.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -11,6 +12,7 @@
 #define EVENT_FLAG_VISIBILITY_LEVEL 7
 #define EVENT_FLAG_LIST_RETRIES 3
 #define PAGE_SIZE 0x1000
+#define LAST_RESORT_DELAY_US (25 * 1000 * 1000)
 
 typedef struct {
     SceSize size;
@@ -138,10 +140,36 @@ static int resolve_power_event_flag(void)
     return -1;
 }
 
+/* The user plugin's own watchdog lives in the shell, and the shell can stop
+ * half way through a restart, for instance while it waits for a program that
+ * does not answer. This one goes on without it. */
+static int last_resort_thread(SceSize args, void *argp)
+{
+    (void)args;
+    (void)argp;
+
+    ksceKernelDelayThread(LAST_RESORT_DELAY_US);
+    vitacompanion_reboot_force_syscon();
+    return 0;
+}
+
+static void arm_last_resort(void)
+{
+    static SceUID thread_id = -1;
+
+    if (thread_id >= 0)
+        return;
+    thread_id = ksceKernelCreateThread("vitacompanion_last_resort",
+        last_resort_thread, 0x3C, 0x1000, 0, 0, NULL);
+    if (thread_id >= 0)
+        ksceKernelStartThread(thread_id, 0, NULL);
+}
+
 int vitacompanion_reboot_request_power_event(void)
 {
     int result;
 
+    arm_last_resort();
     if (power_event_flag < 0)
     {
         result = resolve_power_event_flag();
