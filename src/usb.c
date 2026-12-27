@@ -21,6 +21,7 @@
 #include <taihen.h>
 
 #include "cmd.h"
+#include "command_limits.h"
 #include "usb.h"
 #include "nosleep.h"
 
@@ -39,9 +40,9 @@
 #define REQUEST_MAGIC 0x31554356 /* VCU1 */
 #define ACK_MAGIC 0x31414356     /* VCA1 */
 #define REPLY_MAGIC 0x31524356   /* VCR1 */
-#define CMD_RESPONSE_SIZE 8192
 #define COMMAND_TIMEOUT_US (45 * 1000 * 1000)
 #define COMMANDS_LEFT_MAX 3
+#define EMPTY_READS_MAX 100
 
 enum
 {
@@ -123,6 +124,7 @@ static int receive_data(void *data, unsigned int size,
 {
     unsigned char *bytes = data;
     unsigned int used = 0;
+    int empty = 0;
 
     while (used < size)
     {
@@ -131,6 +133,16 @@ static int receive_data(void *data, unsigned int size,
 
         if (result < 0)
             return result;
+        if (result == 0)
+        {
+            /* Without a pause a line that only gives empty packets would keep
+             * this thread, above every program, running for ever. */
+            if (++empty > EMPTY_READS_MAX)
+                return VITACOMPANION_USB_ERROR_TIMEOUT;
+            sceKernelDelayThread(1000);
+            continue;
+        }
+        empty = 0;
         used += result;
     }
     return 0;
@@ -222,7 +234,7 @@ typedef struct
     volatile int state;
     volatile int quit;
     char command[BLOCK_SIZE];
-    char response[CMD_RESPONSE_SIZE];
+    char response[CMD_RES_MAX]; /* what cmd_handle may write */
 } command_job;
 
 static command_job *job;

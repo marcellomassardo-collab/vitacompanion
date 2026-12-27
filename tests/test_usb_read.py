@@ -15,6 +15,9 @@ FUNCTIONS = ("is_connected", "vitacompanion_usb_connection_lost", "detach",
 
 HARNESS = r"""
 #include <assert.h>
+#define EMPTY_READS_MAX 100
+#define VITACOMPANION_USB_ERROR_TIMEOUT ERROR_TIMEOUT
+#define sceKernelDelayThread(us) ((void)(us))
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -341,6 +344,91 @@ class UsbReadTests(unittest.TestCase):
             expect(512, ERROR_NOT_CONNECTED, ""); assert(posts == 1);
             block(); slow_cancel = 0; NOTHING(); assert(posts == 2);
             while_waiting = block; BLOCK();""")
+
+
+def build_and_run(code, *extra):
+    with tempfile.TemporaryDirectory() as directory:
+        source = pathlib.Path(directory) / "command.c"
+        program = pathlib.Path(directory) / "command.exe"
+        source.write_text(code, encoding="utf-8")
+        subprocess.run([os.environ.get("CC", "cc"), "-std=gnu99", "-Wall",
+                        "-I", str(ROOT / "src"), "-I", str(ROOT / "include"),
+                        str(source), *map(str, extra), "-o", str(program)],
+                       check=True)
+        subprocess.run([str(program)], check=True, timeout=20)
+
+
+class UsbCommandTests(unittest.TestCase):
+    def test_longest_response_fits(self):
+        """cmd_handle writes up to CMD_RES_MAX bytes, whoever calls it."""
+        user = USER_SOURCE.read_text(encoding="utf-8")
+        job = user[user.index("typedef struct\n{\n    SceUID thread;"):]
+        job = job[:job.index("} command_job;") + len("} command_job;")]
+        size = [line for line in user.splitlines()
+                if line.startswith("#define CMD_RESPONSE_SIZE")]
+        build_and_run(r"""
+#include <assert.h>
+#include <string.h>
+#include "cmd.h"
+#include "cmd_definitions.h"
+#include "command_limits.h"
+#define BLOCK_SIZE 512
+typedef int SceUID;
+""" + "\n".join(size) + "\n" + job + r"""
+static struct { command_job job; unsigned char guard[CMD_RES_MAX]; } memory;
+void nosleep_activity(void) {}
+static void long_response(char **args, size_t count, char *response)
+{
+    (void)args; (void)count;
+    memset(response, 'x', CMD_RESPONSE_MAX - 1);
+    response[CMD_RESPONSE_MAX - 1] = 0;
+}
+const cmd_definition *cmd_get_definition(char *name)
+{
+    static const cmd_definition definition = {
+        .name = "long", .executor = long_response};
+    return strcmp(name, "long") ? NULL : &definition;
+}
+int main(void)
+{
+    unsigned int i;
+    strcpy(memory.job.command, "long; long");
+    memset(memory.guard, 0xA5, sizeof(memory.guard));
+    cmd_handle(memory.job.command, strlen(memory.job.command),
+        memory.job.response);
+    for (i = 0; i < sizeof(memory.guard); ++i)
+        if (memory.guard[i] != 0xA5) return 1;
+    return strlen(memory.job.response) == CMD_RES_MAX - 1 ? 0 : 2;
+}
+""", ROOT / "src" / "cmd_dispatch.c", ROOT / "src" / "parser.c")
+
+    def test_empty_reads_end(self):
+        """Empty packets for ever: the thread pauses, then gives up."""
+        build_and_run(r"""
+#include <string.h>
+#define EMPTY_READS_MAX 100
+#define VITACOMPANION_USB_ERROR_TIMEOUT -7
+static int reads, pauses, empty_first;
+static int vitaCompanionKernelUsbRead(void *p, unsigned int n, unsigned int t)
+{
+    (void)t;
+    if (++reads > 100000) return -99;
+    if (reads <= empty_first) return 0;
+    memset(p, 'a', n > 7 ? 7 : n);
+    return n > 7 ? 7 : n;
+}
+static int sceKernelDelayThread(int us) { (void)us; pauses++; return 0; }
+""" + function(USER_SOURCE.read_text(encoding="utf-8"), "receive_data") + r"""
+int main(void)
+{
+    char data[512];
+    empty_first = 1 << 30;
+    if (receive_data(data, 512, 1) != -7 || pauses != 100) return 1;
+    reads = pauses = 0; empty_first = 5;
+    if (receive_data(data, 512, 1) != 0 || pauses != 5) return 2;
+    return data[511] == 'a' ? 0 : 3;
+}
+""")
 
 
 class UsbSendTests(unittest.TestCase):

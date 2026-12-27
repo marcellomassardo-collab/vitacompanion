@@ -154,9 +154,22 @@ void cmd_nosleep(char **arg_list, size_t arg_count, char *res_msg) {
   }
 }
 
+#define HOME_TITLE_ID "VHUB00001"
 void cmd_launch(char **arg_list, size_t arg_count, char *res_msg) {
   char uri[32];
   SceInt32 ids[8];
+  SceUID hub;
+
+  /* Vita Hub is a home screen, there is nothing in it to lose: closed at once,
+   * or the shell would wait for a tap on "The following application will
+   * close". */
+  if (strcmp(arg_list[1], HOME_TITLE_ID) != 0 &&
+      sceAppMgrGetIdByName(&hub, HOME_TITLE_ID) >= 0) {
+    sceAppMgrDestroyOtherApp();
+    for (int i = 0; i < 30 &&
+        sceAppMgrGetRunningAppIdListForShell(ids, 8) > 0; ++i)
+      sceKernelDelayThread(100 * 1000);
+  }
   /* Another app open: the shell first asks to close it. */
   int others = sceAppMgrGetRunningAppIdListForShell(ids, 8);
 
