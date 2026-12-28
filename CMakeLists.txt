@@ -66,6 +66,8 @@ add_executable(vitacompanion_kernel
         kernel/main.c
         kernel/charge.c
         kernel/charge.h
+        kernel/module.c
+        kernel/module.h
         kernel/panel.c
         kernel/panel.h
         kernel/reboot.c
@@ -80,6 +82,7 @@ add_executable(vitacompanion_kernel
 
 target_compile_definitions(vitacompanion_kernel PRIVATE
   __VITA_KERNEL__
+  VITACOMPANION_USER_MODULE="${VITACOMPANION_MODULE_NAME}"
 )
 
 # The kernel must not touch the floating point registers of the caller.
@@ -94,6 +97,7 @@ target_link_libraries(vitacompanion_kernel
   SceTouchForDriver_stub
   SceKernelSuspendForDriver_stub
   SceSysmemForDriver_stub
+  SceModulemgrForDriver_stub
   SceSysconForDriver_stub
   SceThreadmgrForDriver_stub
   SceCpuForDriver_stub
@@ -131,6 +135,7 @@ add_executable(vitacompanion
         src/nosleep.h
         src/parser.c
         src/parser.h
+        src/plugin.c
         src/promote.c
         src/promote.h
         src/promote_head_template.c
@@ -189,8 +194,9 @@ target_link_libraries(vitacompanion
   ${CMAKE_CURRENT_BINARY_DIR}/libvitacompanion_kernel_stub.a
 )
 
+# vita-elf-create needs about 2 KiB of room between the code and the data.
 set_target_properties(vitacompanion
-  PROPERTIES LINK_FLAGS "-nostdlib"
+  PROPERTIES LINK_FLAGS "-nostdlib -Wl,--defsym=__sce_headroom=0x1000"
 )
 
 file(READ "${CMAKE_SOURCE_DIR}/vitacompanion.yml" VITACOMPANION_EXPORTS)

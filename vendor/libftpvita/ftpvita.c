@@ -53,6 +53,8 @@
 #define MAX_DEVICES 16
 #define MAX_CUSTOM_COMMANDS 16
 #define MAX_CLIENTS 8
+/* The deepest client command (NLST) takes about 5.5 KiB of it. */
+#define THREAD_STACK_SIZE (16 * 1024)
 
 /* PSVita paths are in the form:
  *     <device name>:<filename in device>
@@ -1925,6 +1927,7 @@ static int server_thread(SceSize args, void *argp)
 	UNUSED(argp);
 
 	SceNetSockaddrIn serveraddr;
+	SceUID client_thid = -1;
 
 	DEBUG("Server thread started!\n");
 	memset(&serveraddr, 0, sizeof(serveraddr));
@@ -1963,6 +1966,19 @@ static int server_thread(SceSize args, void *argp)
 		int client_sockfd;
 		unsigned int addrlen = sizeof(clientaddr);
 
+		/* Create the thread of the next client before it connects, so that
+		 * its stack is there even if the host process runs out of memory in
+		 * the meantime. Until there is memory, clients wait to be accepted. */
+		while (client_thid < 0 && !server_stopping) {
+			client_thid = sceKernelCreateThread("FTPVita_client_thread",
+				client_thread, 0x10000100, THREAD_STACK_SIZE, 0, 0, NULL);
+			DEBUG("Client thread UID: 0x%08X\n", client_thid);
+			if (client_thid < 0)
+				sceKernelDelayThread(100 * 1000);
+		}
+		if (server_stopping)
+			break;
+
 		DEBUG("Waiting for incoming connections...\n");
 
 		client_sockfd = sceNetAccept(server_sockfd, (SceNetSockaddr *)&clientaddr, &addrlen);
@@ -1982,26 +1998,9 @@ static int server_thread(SceSize args, void *argp)
 			INFO("Client %i connected, IP: %s port: %i\n",
 				client_id, remote_ip, clientaddr.sin_port);
 
-			/* Create a new thread for the client */
-			char client_thread_name[64];
-			snprintf(client_thread_name, sizeof(client_thread_name),
-				"FTPVita_client_%u_thread",
-				client_id);
-
-			SceUID client_thid = sceKernelCreateThread(
-				client_thread_name, client_thread,
-				0x10000100, 0x10000, 0, 0, NULL);
-
-			DEBUG("Client %i thread UID: 0x%08X\n", client_id, client_thid);
-			if (client_thid < 0) {
-				sceNetSocketClose(client_sockfd);
-				continue;
-			}
-
 			/* Allocate the ftpvita_client_info_t struct for the new client */
 			ftpvita_client_info_t *client = malloc(sizeof(*client));
 			if (client == NULL) {
-				sceKernelDeleteThread(client_thid);
 				sceNetSocketClose(client_sockfd);
 				continue;
 			}
@@ -2036,7 +2035,6 @@ static int server_thread(SceSize args, void *argp)
 					"421 Too many FTP clients." FTPVITA_EOL,
 					(unsigned int)strlen(
 					"421 Too many FTP clients." FTPVITA_EOL), 0);
-				sceKernelDeleteThread(client_thid);
 				sceNetSocketClose(client_sockfd);
 				free(client);
 				continue;
@@ -2050,6 +2048,7 @@ static int server_thread(SceSize args, void *argp)
 				sceNetSocketClose(client_sockfd);
 				free(client);
 			}
+			client_thid = -1;
 		} else {
 			if (server_stopping) {
 				DEBUG("Server socket closed, 0x%08X\n", client_sockfd);
@@ -2063,6 +2062,8 @@ static int server_thread(SceSize args, void *argp)
 		}
 	}
 
+	if (client_thid >= 0)
+		sceKernelDeleteThread(client_thid);
 	goto exit;
 
 close_and_exit:
@@ -2157,7 +2158,7 @@ get_ip_address:
 
 	/* Create server thread */
 	server_thid = sceKernelCreateThread("FTPVita_server_thread",
-		server_thread, 0x10000100, 0x10000, 0, 0, NULL);
+		server_thread, 0x10000100, THREAD_STACK_SIZE, 0, 0, NULL);
 	DEBUG("Server thread UID: 0x%08X\n", server_thid);
 	if (server_thid < 0) {
 		ret = server_thid;

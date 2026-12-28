@@ -80,6 +80,7 @@ typedef struct
 
 typedef char request_size_check[sizeof(usb_request) == BLOCK_SIZE ? 1 : -1];
 typedef char reply_size_check[sizeof(usb_reply) == REPLY_SIZE ? 1 : -1];
+typedef char response_size_check[CHUNK_SIZE >= CMD_RES_MAX ? 1 : -1];
 
 extern volatile int run;
 
@@ -94,7 +95,8 @@ static int send_all(const void *data, unsigned int size)
 
     while (size > 0)
     {
-        unsigned int part = size < CHUNK_SIZE ? size : CHUNK_SIZE;
+        unsigned int part = size < VITACOMPANION_USB_MAX_SEND ? size :
+            VITACOMPANION_USB_MAX_SEND;
         int result = vitaCompanionKernelUsbWrite(bytes, part,
             WRITE_TIMEOUT_US);
 

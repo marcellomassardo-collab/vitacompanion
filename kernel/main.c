@@ -3,6 +3,7 @@
 
 #include "touch_patch.h"
 #include "charge.h"
+#include "module.h"
 #include "panel.h"
 #include "reboot.h"
 #include "recording.h"
@@ -31,6 +32,7 @@
 
 int ksceTouchPeek(SceUInt32 port, SceTouchData *data, SceUInt32 count);
 static SceUInt64 last_input;
+#define PC_QUIET_US (20ull * 1000 * 1000)
 static int dark_by_idle; /* the panel went dark here, not asked by the PC */
 
 int vitacompanion_ctrl_get_active_process(SceUID *pid);
@@ -310,6 +312,11 @@ static int ctrl_thread(unsigned int args, void *argp)
                 if (dark_by_idle && input)
                     vitacompanion_panel_request(1);
                 dark_by_idle = 0;
+                /* Asked by a PC that has gone quiet since, or that nobody
+                 * answers any more: whoever is at the Vita gets it back. */
+                if (input && vitacompanion_panel_wanted_off() &&
+                    now - vitacompanion_usb_last_heard() > PC_QUIET_US)
+                    vitacompanion_panel_request(1);
             }
             else if (!dark_by_idle && now - last_input > IDLE_PANEL_OFF_US && !vitacompanion_panel_wanted_off())
             {
@@ -813,6 +820,7 @@ int module_stop(SceSize argc, const void *args)
     (void)argc;
     (void)args;
 
+    vitacompanion_module_term();
     vitacompanion_usb_term();
 
     state_lock();

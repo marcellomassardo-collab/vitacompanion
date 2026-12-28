@@ -29,3 +29,6 @@ vitacompanion_kernel:
         - vitaCompanionKernelSetChargeLimit
         - vitaCompanionKernelGetCharge
         - vitaCompanionKernelUsbLend
+        - vitaCompanionKernelLoadModule
+        - vitaCompanionKernelUnloadModule
+        - vitaCompanionKernelAutoloadModule

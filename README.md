@@ -49,7 +49,7 @@ are not left resident in memory.
 
 # Memory allocation
 
-The user plugin provides its own 1 MiB C heap because it is an injected
+The user plugin provides its own 640 KiB C heap because it is an injected
 `-nostdlib` module. At startup it allocates a cached
 `SCE_KERNEL_MEMBLOCK_TYPE_USER_RWDATA` block in the host process, obtains its
 mapped base, and creates a SceLibKernel mspace over that block. `malloc`,
@@ -57,8 +57,9 @@ mapped base, and creates a SceLibKernel mspace over that block. `malloc`,
 mspace before freeing the memblock.
 
 This memory is charged to the host process's normal Sysmem budget.
-VitaCompanion does not reserve a dormant thread stack or create a separate
-memory domain.
+VitaCompanion does not create a separate memory domain. The FTP server always
+keeps the thread of the next client ready, with its 16 KiB stack, so that a
+client can still connect when the host process has run out of memory.
 
 # Build configuration
 
@@ -92,7 +93,7 @@ transfers, file metadata, and transfer restart/append commands for compatibility
 with generic FTP clients.
 
 Binary transfers use a fixed pool of four 64 KiB buffers, reserving 256 KiB
-of the plugin's 1 MiB heap when the FTP service starts. Up to four binary
+of the plugin's 640 KiB heap when the FTP service starts. Up to four binary
 uploads or downloads can therefore run concurrently without allocating a new
 transfer buffer for each operation. If all four slots are occupied, the server
 keeps the control connection open and replies with
@@ -141,6 +142,7 @@ echo 'press cross; wait 100ms; release cross' | nc IP_TO_PSVITA 1338
 | --------- | ------------------------------- | ---------------------------- |
 | `charge`  | `50` to `95`, `full` or `status` | stop charging at that percentage and start again 5 points below it, to spare the battery. A PC's USB port cannot feed the console without charging it: there it lives on the battery between the two levels. Kept across reboots; `full` takes the limit away. It works while the console is on, not in standby or off |
 | `help`    | none                            | display the help screen      |
+| `kmod`    | `load`, `unload` or `reload`    | load or unload a kernel plugin without rebooting, see [Plugins](#plugins) |
 | `launch`  | `<TITLEID>`                     | launch an application by id e.g. `launch VHBB00001` to launch the [Vita Homebrew Browser](https://github.com/devnoname120/vhbb) |
 | `nosleep` | `on`, `off`, `auto` or `status` | automatic suspend prevention: `on` always, `auto` (the default at boot) while on the PC's cable, and off it for 10 minutes after the last command or USB request. On the cable the panel alone goes dark after 10 minutes without a button or a touch (unless the PC darkened it) and lights again at the next one: the Vita stays reachable without a lit screen for hours |
 | `panel`   | `on` or `off`                   | turn only the panel (OLED or LCD) on or off. The app goes on running, for a game shown on another screen; `screen off` is the power button instead: it locks the console and stops the app. The power button turns the panel back on too |
@@ -153,12 +155,43 @@ echo 'press cross; wait 100ms; release cross' | nc IP_TO_PSVITA 1338
 | `panel`      | `on` or `off`                   | turn only the panel on or off: the app goes on |
 | `screen`     | `on` or `off`                   | turn screen on or off        |
 | `screenshot` | none                            | request a native screenshot without simulating buttons |
+| `umod`       | `load`, `unload` or `reload`    | load or unload a user plugin without rebooting, see [Plugins](#plugins) |
 | `uninstall`  | `<TITLEID>`                     | uninstall an application by id |
 | `usb`        | `on`, `off`, `auto`, `manual`, `video` or `status` | use the USB cable instead of Wi-Fi, see [docs/usb.md](docs/usb.md) |
 | `version`    | none                            | display the loaded Vita Companion module version |
 | `wait`    | duration ending in `ms` or `s`  | wait before executing the next chained command |
 
 `wait` accepts integer durations such as `wait 1000ms` and `wait 3s`.
+
+### Plugins
+
+`kmod` is for kernel plugins (`.skprx`) and `umod` for user plugins (`.suprx`):
+
+| Command | Effect |
+| ------- | ------ |
+| `kmod load <path>` | load and start it |
+| `kmod unload <name>` | stop and unload it |
+| `kmod reload <name> <path>` | unload it, then load the new file |
+| `umod load <path>` | load and start it in SceShell |
+| `umod load <path> <TITLEID>` | load and start it in a running app |
+| `umod load <path> all` | load and start it in SceShell, in every running app, and in every app that starts later |
+| `umod unload <name> [TITLEID]` | stop and unload it wherever it is, or only from an app |
+| `umod reload <name> <path> [TITLEID]` | the same, then load the new file where it was |
+
+```
+echo 'kmod reload myplugin ur0:tai/myplugin.skprx' | nc IP_TO_PSVITA 1338
+```
+
+The name is the one in the `.yml` of the plugin, which may differ from that of
+the file. The UID that `load` prints also works. Nothing is written to the
+taiHEN configuration: a reboot undoes everything.
+
+A plugin has to release its hooks and end its threads in `module_stop`, or
+unloading it can crash the console. It can also refuse to unload, and one that
+another program uses is left alone. VitaCompanion cannot unload itself.
+
+The code of a user plugin runs in its app. If the app is suspended it may not
+run before the app is resumed: the command gives up waiting after 10 seconds.
 
 ### Screenshots
 
