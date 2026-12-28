@@ -312,3 +312,7 @@ Use `release all` to clear every synthetic button, stick, and touch.
 # Acknowledgements 
 
 Thanks to xerpi for his [vita-ftploader](https://bitbucket.org/xerpi/vita-ftploader/src/87ef1d13a8aa/plugin/?at=master) plugin, I stole a lot of his code (with his permission). Thanks to cpasjuste for [PSP2SHELL](https://github.com/Cpasjuste/PSP2SHELL), it inspired me to create this tool.
+
+---
+
+This fork: With the help of [Claude Code](https://claude.com/claude-code) :)
