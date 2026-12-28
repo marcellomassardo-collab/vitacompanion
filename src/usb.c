@@ -20,6 +20,7 @@
 #include <string.h>
 #include <taihen.h>
 
+#include "file_thread.h"
 #include "cmd.h"
 #include "command_limits.h"
 #include "usb.h"
@@ -279,7 +280,7 @@ static command_job *job_start(void)
     j->go = sceKernelCreateSema("vitacompanion_go", 0, 0, 1, NULL);
     j->done = sceKernelCreateSema("vitacompanion_done", 0, 0, 1, NULL);
     j->thread = sceKernelCreateThread("vitacompanion_usb_command", job_thread,
-        0x40, 0x10000, 0, 0, NULL);
+        FILE_THREAD_PRIORITY, 0x10000, 0, 0, NULL);
     if (j->go < 0 || j->done < 0 || j->thread < 0 ||
         sceKernelStartThread(j->thread, sizeof(j), &j) < 0)
     {
@@ -628,7 +629,7 @@ int usb_start(void)
     int result;
 
     usb_thid = sceKernelCreateThread("vitacompanion_usb_thread", usb_thread,
-        0x40, 0x10000, 0, 0, NULL);
+        FILE_THREAD_PRIORITY, 0x10000, 0, 0, NULL);
     if (usb_thid < 0)
         return usb_thid;
     result = sceKernelStartThread(usb_thid, 0, NULL);

@@ -1,3 +1,4 @@
+#include "file_thread.h"
 #include "cmd.h"
 
 #include "command_limits.h"
@@ -190,7 +191,7 @@ int cmd_start()
     if (loader_client_mtx < 0)
         return loader_client_mtx;
 
-    loader_thid = sceKernelCreateThread("vitacompanion_cmd_thread", cmd_thread, 0x40, 0x10000, 0, 0, NULL);
+    loader_thid = sceKernelCreateThread("vitacompanion_cmd_thread", cmd_thread, FILE_THREAD_PRIORITY, 0x10000, 0, 0, NULL);
     if (loader_thid < 0)
     {
         result = loader_thid;

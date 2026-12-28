@@ -2,6 +2,7 @@
  * Copyright (c) 2015-2016 Sergi Granell (xerpi)
  */
 
+#include "../../src/file_thread.h"
 #include "ftpvita.h"
 #include "ftpvita_io.h"
 #include "ftpvita_path.h"
@@ -1971,7 +1972,7 @@ static int server_thread(SceSize args, void *argp)
 		 * the meantime. Until there is memory, clients wait to be accepted. */
 		while (client_thid < 0 && !server_stopping) {
 			client_thid = sceKernelCreateThread("FTPVita_client_thread",
-				client_thread, 0x10000100, THREAD_STACK_SIZE, 0, 0, NULL);
+				client_thread, FILE_THREAD_PRIORITY, THREAD_STACK_SIZE, 0, 0, NULL);
 			DEBUG("Client thread UID: 0x%08X\n", client_thid);
 			if (client_thid < 0)
 				sceKernelDelayThread(100 * 1000);
@@ -2158,7 +2159,7 @@ get_ip_address:
 
 	/* Create server thread */
 	server_thid = sceKernelCreateThread("FTPVita_server_thread",
-		server_thread, 0x10000100, THREAD_STACK_SIZE, 0, 0, NULL);
+		server_thread, FILE_THREAD_PRIORITY, THREAD_STACK_SIZE, 0, 0, NULL);
 	DEBUG("Server thread UID: 0x%08X\n", server_thid);
 	if (server_thid < 0) {
 		ret = server_thid;
