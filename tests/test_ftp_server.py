@@ -15,6 +15,7 @@ HARNESS = r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define FILE_THREAD_PRIORITY 0xBF
 
 #define PATH_MAX 1024
 #define FTP_PORT 1337
